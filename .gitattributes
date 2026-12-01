@@ -1,0 +1,17 @@
+* text=auto eol=lf
+
+*.c      text
+*.h      text
+*.py     text
+*.pyi    text
+*.java   text
+*.md     text
+*.json   text
+*.toml   text
+*.cfg    text
+*.yml    text
+
+*.pyd    binary
+*.so     binary
+*.dll    binary
+*.dylib  binary

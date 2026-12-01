@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test ${{ matrix.os }} py${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      # The extension needs a GCC-compatible compiler. Linux and macOS ship
+      # one; the Windows runner defaults to MSVC, which cannot compile the
+      # generated table, so locate or install MinGW-w64 instead.
+      - name: Install MinGW (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $candidates = @(
+            'C:\msys64\mingw64\bin',
+            'C:\ProgramData\mingw64\mingw64\bin',
+            'C:\mingw64\bin'
+          )
+          $found = $candidates |
+            Where-Object { Test-Path (Join-Path $_ 'gcc.exe') } |
+            Select-Object -First 1
+
+          if (-not $found) {
+            choco install mingw --no-progress -y
+            $found = $candidates |
+              Where-Object { Test-Path (Join-Path $_ 'gcc.exe') } |
+              Select-Object -First 1
+          }
+
+          if (-not $found) {
+            throw "MinGW-w64 not found in: $($candidates -join ', ')"
+          }
+
+          $found | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $found 'gcc.exe') --version
+          & (Join-Path $found 'gcc.exe') -dumpmachine
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install numpy pytest
+
+      - name: Build and install
+        run: python -m pip install -e .
+
+      - name: Run tests
+        run: python -m pytest -v
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff
+        run: python -m pip install ruff
+
+      - name: Lint
+        run: ruff check --output-format=github src tests benchmarks
